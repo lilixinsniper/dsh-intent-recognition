@@ -79,6 +79,12 @@ dsh plugin --profile web add ./dsh-intent-recognition-0.3.3.tgz
 #    「测试连接」通过后「测试并保存」即完成接入（即时生效，无需重启）
 ```
 
+桌面版从 npm 官方源安装的实际流程（插件 → 添加插件 → 输入包名 `dsh-intent-recognition`，安装源选 npm 官方源）：
+
+| 添加插件 | 安装中 | 安装完成（运行中） |
+| --- | --- | --- |
+| ![添加插件](docs/screenshots/install-dialog.png) | ![安装中](docs/screenshots/install-progress.png) | ![运行中](docs/screenshots/plugin-running.png) |
+
 > **数据库配置时机**：选在**安装完成后、首次打开页面时**配置，而不是安装时。原因：连接串不可能存进数据库自身；安装插件时不应要求用户先备好 YAML 与数据库实例。页面配置持久化到用户配置目录（见下），补丁里的 `databaseUrl` 仅作兜底。数据库未连接时插件照常加载，侧边栏面板可打开，仅数据接口返回 503 并在页面顶部给出引导横幅。
 
 > **桌面版注意**：安装/升级本插件后，如果侧边栏没有出现「意图识别」入口，先刷新页面（Ctrl+R 或重启应用）。这是 DSH 的启动图机制决定的：页面只在启动时加载一次插件客户端清单，官方插件管理页在安装后也会弹出「刷新」提示。刷新后入口仍缺失时，再检查 设置 → 意图识别 分区是否存在——两者同源，都不存在说明客户端未加载，请在插件详情页确认组件「运行中」。
@@ -90,6 +96,12 @@ dsh plugin --profile web add ./dsh-intent-recognition-0.3.3.tgz
 ## 数据库连接（页面化配置）
 
 「意图识别 → 数据库」页签提供完整的连接管理：表单（主机/端口/库名/账号/密码/SSL）或直接粘贴连接串，支持**测试连接**（同时探测 pgvector 扩展是否可用）、**测试并保存**（持久化 + 连接池热切换，全程无需重启插件或桌面端）、**清除页面配置**（回退到补丁连接串）。
+
+数据库未连接时，面板顶部会给出红色横幅引导到「数据库」页签；保存后连接池热切换、即时生效：
+
+| 未连接引导横幅 | 数据库页签（已连接） |
+| --- | --- |
+| ![数据库未连接引导](docs/screenshots/db-disconnected.png) | ![数据库配置](docs/screenshots/database-config.png) |
 
 - **生效优先级**：页面保存的配置 > `cordis.patch.yml` 的 `databaseUrl` > 内置默认值。
 - **持久化位置**：`%APPDATA%/dsh-intent-recognition/connection.json`（Windows）、`~/Library/Application Support/dsh-intent-recognition/connection.json`（macOS）、`~/.config/dsh-intent-recognition/connection.json`（Linux）；可用环境变量 `DSH_INTENT_RECOGNITION_CONFIG` 覆盖。文件权限 0600，页面回显时密码脱敏为 `***`（PUT 时提交 `***` 表示沿用已保存密码）。

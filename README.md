@@ -77,6 +77,12 @@ dsh plugin --profile web add ./dsh-intent-recognition-0.3.3.tgz
 #    "Test" → "Test & Save" — the pool hot-swaps immediately, no restart
 ```
 
+The desktop install flow from the official npm registry (Plugins → Add plugin → enter `dsh-intent-recognition`, source = npm official registry):
+
+| Add plugin | Installing | Installed (running) |
+| --- | --- | --- |
+| ![Add plugin](docs/screenshots/install-dialog.png) | ![Installing](docs/screenshots/install-progress.png) | ![Running](docs/screenshots/plugin-running.png) |
+
 > **When to configure the database**: after install, on first open of the page — not at install time. The DSN cannot live in the database itself, and installing a plugin should not require a ready-made YAML plus a running instance. The page-saved DSN persists to a per-user config file (below); the patch `databaseUrl` is only the fallback. While the database is unreachable the plugin still loads, the sidebar panel still opens, data routes answer 503, and a banner on the page guides recovery.
 
 > **Desktop note**: if the sidebar entry is missing after install/upgrade, reload the page first (Ctrl+R or restart the app). The page loads the plugin client roster once at boot — the official plugin manager shows the same "refresh" prompt after installs. If the entry is still missing after a reload, check Settings → Intent Recognition: both come from the same client bundle, and if neither renders the client half never loaded — confirm the component shows "running" on the plugin detail page.
@@ -88,6 +94,12 @@ The package declares `dsh.bundle.patch`, so `dsh plugin add` mounts it into the 
 ## Database connection (page-managed)
 
 The "Intent Recognition → Database" tab manages the connection end to end: a structured form (host/port/database/user/password/SSL) or a raw DSN, **Test connection** (also probes pgvector availability), **Test & Save** (persists + hot-swaps the pool without any restart), and **Clear page config** (fall back to the patch DSN).
+
+While the database is unreachable, a red banner at the top of the panel guides you to the Database tab; saving hot-swaps the pool and takes effect immediately:
+
+| Disconnected banner | Database tab (connected) |
+| --- | --- |
+| ![Disconnected banner](docs/screenshots/db-disconnected.png) | ![Database tab](docs/screenshots/database-config.png) |
 
 - **Priority**: page-saved DSN > `cordis.patch.yml` `databaseUrl` > built-in default.
 - **Persistence**: `%APPDATA%/dsh-intent-recognition/connection.json` (Windows), `~/Library/Application Support/dsh-intent-recognition/connection.json` (macOS), `~/.config/dsh-intent-recognition/connection.json` (Linux); override with the `DSH_INTENT_RECOGNITION_CONFIG` env var. File mode 0600; the password is masked as `***` in API responses (submitting `***` keeps the stored one).

@@ -5,6 +5,8 @@
     "docs/screenshots/vector-lab.png",
     "docs/screenshots/model-config.png",
     "docs/screenshots/service-test.png",
-    "docs/screenshots/agent-tool-call.png"
+    "docs/screenshots/agent-tool-call.png",
+    "docs/screenshots/install-dialog.png",
+    "docs/screenshots/database-config.png"
   ]
 }

@@ -12,6 +12,7 @@
   },
   "files": [
     "lib",
+    "!lib/*.map",
     "cordis.patch.yml",
     "README.md",
     "README.zh.md",
