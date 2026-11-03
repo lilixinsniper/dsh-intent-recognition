@@ -48,21 +48,37 @@ DeepSeek Harness（DSH）意图识别插件：五层流水线路由架构 + 场�
 
 ## 界面预览
 
-| 意图管理 | 服务管理 |
-| --- | --- |
-| ![意图管理](docs/screenshots/intent-management.png) | ![服务管理](docs/screenshots/service-management.png) |
+以下截图均为**基础版**（本地存储、开箱即用）下的真实操作路径：
 
-| 向量检索实验室 | 模型配置 |
+| 面板首页（基础版徽标 + 三步上手引导） | 意图管理（Excel 批量导入） |
 | --- | --- |
-| ![向量检索实验室](docs/screenshots/vector-lab.png) | ![模型配置](docs/screenshots/model-config.png) |
+| ![面板首页](docs/screenshots/panel-home.png) | ![意图管理](docs/screenshots/intent-management.png) |
 
-| 在线测试台（五层 trace） | 会话中的 Agent 工具调用 |
+| 模型配置（连通性测试） | 服务管理（对话工具已注册） |
+| --- | --- |
+| ![模型配置](docs/screenshots/model-config.png) | ![服务管理](docs/screenshots/service-management.png) |
+
+| 在线测试台（五层 trace；基础版层2 自动跳过并注明原因） | 会话中的 Agent 工具调用 |
 | --- | --- |
 | ![在线测试台](docs/screenshots/service-test.png) | ![Agent 工具调用](docs/screenshots/agent-tool-call.png) |
+
+| 向量检索实验室（高级版） | 数据库页签（高级版配置） |
+| --- | --- |
+| ![向量检索实验室](docs/screenshots/vector-lab.png) | ![数据库配置](docs/screenshots/database-config.png) |
 
 ## 安装
 
 前置：Node.js ≥ 20，已安装 DSH（`npm i -g @deepseek-ai/dsh`）。**无需准备数据库**——默认基础版开箱即用。
+
+### 方式一：dsh-market 插件市场（推荐）
+
+侧边栏「插件市场」→ 搜索 `dsh-intent-recognition` → 点「安装」；安装完成按提示刷新页面，左侧边栏即出现「意图识别」入口：
+
+| 插件市场搜索安装 | 安装完成（侧边栏出现入口） |
+| --- | --- |
+| ![插件市场安装](docs/screenshots/market-discover.png) | ![安装完成](docs/screenshots/market-installed.png) |
+
+### 方式二：npm 官方源 / 本地包
 
 ```sh
 # 1. 安装插件
@@ -70,7 +86,7 @@ dsh plugin --profile web add dsh-intent-recognition
 
 # 或从本地目录 / tarball 安装
 dsh plugin --profile web add ./dsh-intent-recognition
-dsh plugin --profile web add ./dsh-intent-recognition-0.7.0.tgz
+dsh plugin --profile web add ./dsh-intent-recognition-0.7.1.tgz
 
 # 2. 重启 dsh web（桌面版：重启应用或刷新页面 Ctrl+R）
 #    —— 客户端 bundle 只在页面启动时按启动图加载，安装后必须刷新才会出现

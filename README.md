@@ -46,28 +46,44 @@ Tabs follow the order of use: **Intents → Models → Services → Vector (adva
 
 ## Screenshots
 
-| Intent management | Service management |
-| --- | --- |
-| ![Intent management](docs/screenshots/intent-management.png) | ![Service management](docs/screenshots/service-management.png) |
+All shots below show the **basic edition** (local storage, zero config) in real use:
 
-| Vector lab | Model configuration |
+| Panel home (edition badge + 3-step onboarding) | Intent management (Excel bulk import) |
 | --- | --- |
-| ![Vector lab](docs/screenshots/vector-lab.png) | ![Model configuration](docs/screenshots/model-config.png) |
+| ![Panel home](docs/screenshots/panel-home.png) | ![Intent management](docs/screenshots/intent-management.png) |
 
-| Test console (five-layer trace) | Agent tool call in a chat |
+| Model configuration (connectivity test) | Service management (chat tool registered) |
+| --- | --- |
+| ![Model configuration](docs/screenshots/model-config.png) | ![Service management](docs/screenshots/service-management.png) |
+
+| Test console (five-layer trace; L2 auto-skips in basic with a reason) | Agent tool call in a chat |
 | --- | --- |
 | ![Test console](docs/screenshots/service-test.png) | ![Agent tool call](docs/screenshots/agent-tool-call.png) |
+
+| Vector lab (advanced edition) | Database tab (advanced connection) |
+| --- | --- |
+| ![Vector lab](docs/screenshots/vector-lab.png) | ![Database tab](docs/screenshots/database-config.png) |
 
 ## Install
 
 Prerequisites: Node.js ≥ 20, DSH installed (`npm i -g @deepseek-ai/dsh`). **No database needed** — the basic edition works out of the box.
+
+### Option A: dsh-market plugin marketplace (recommended)
+
+Sidebar **Plugins Marketplace** → search `dsh-intent-recognition` → **Install**; reload the page when prompted and the **Intent Recognition** entry appears in the sidebar:
+
+| Marketplace install | Installed (sidebar entry) |
+| --- | --- |
+| ![Marketplace install](docs/screenshots/market-discover.png) | ![Installed](docs/screenshots/market-installed.png) |
+
+### Option B: npm registry / local package
 
 ```sh
 # 1. Install the plugin
 dsh plugin --profile web add dsh-intent-recognition
 # or from a local checkout / tarball
 dsh plugin --profile web add ./dsh-intent-recognition
-dsh plugin --profile web add ./dsh-intent-recognition-0.7.0.tgz
+dsh plugin --profile web add ./dsh-intent-recognition-0.7.1.tgz
 
 # 2. Restart `dsh web` (desktop: restart the app or reload the page, Ctrl+R)
 #    —— client bundles load from the boot graph at page start; a reload is
