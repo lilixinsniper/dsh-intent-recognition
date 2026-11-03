@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-A DeepSeek Harness (DSH) plugin: five-layer intent recognition pipeline + scenario/intent management UI + PostgreSQL/pgvector storage + distributable API services + DSH-native routing (agent tools / workflows / subagents / Cordis services).
+A DeepSeek Harness (DSH) plugin: five-layer intent recognition pipeline + scenario/intent management UI + dual-edition storage (basic = zero-config local file, advanced = PostgreSQL + pgvector) + distributable API services + DSH-native routing (agent tools / workflows / subagents / Cordis services).
 
 ```
 User query
@@ -33,13 +33,16 @@ User query
 
 ## Features
 
-- **Intent management**: per-scenario intent catalog (name/code/description/examples/keywords/blacklist/whitelist/route config), Excel import (merge/replace) & export, one-click embedding rebuild.
-- **Service management**: per-scenario API services, independent switches & parameters per layer, services can **run / stop / delete / copy**; per-service API keys; built-in test console and call logs.
-- **Vector lab**: a dedicated tab for layer-2 recall debugging — recall tests (type a question, see per-chunk scores and the aggregated intent candidate set, optionally inheriting a service's threshold/TopK), chunk browsing (example text / dims / building model / timestamp, with single-chunk delete), and per-scenario coverage overview with in-place rebuild.
-- **Route execution**: per-intent routes (none / DSH workflow / subagent / Cordis service) with a per-service `route_mode` (auto vs suggest).
+- **Zero-config start**: the basic edition (local file storage) is the default — install and build intents, models and services without any database. Upgrade to the advanced edition in-page whenever you need vector retrieval; existing data migrates automatically.
+- **Intent management**: per-scenario intent catalog (name/code/description/examples/keywords/blacklist/whitelist/route config), Excel import (merge/replace) & export, one-click embedding rebuild (advanced).
 - **Model configuration**: embedding, Jev, fine-tuned and LLM models are all page-configured (OpenAI-compatible or plain http JSON endpoints), with connectivity tests.
-- **Storage**: PostgreSQL + pgvector (vectors and business data in one database).
+- **Service management**: per-scenario API services, independent switches & parameters per layer, services can **run / stop / delete / copy**; per-service API keys; built-in test console and call logs.
+- **Vector lab** (advanced): a dedicated tab for layer-2 recall debugging — recall tests (type a question, see per-chunk scores and the aggregated intent candidate set, optionally inheriting a service's threshold/TopK), chunk browsing (example text / dims / building model / timestamp, with single-chunk delete), and per-scenario coverage overview with in-place rebuild.
+- **Route execution**: per-intent routes (none / DSH workflow / subagent / Cordis service) with a per-service `route_mode` (auto vs suggest).
+- **Dual-edition storage**: basic = local JSON file (zero dependencies); advanced = PostgreSQL + pgvector (vectors and business data in one database), with in-page upgrade/downgrade.
 - **Agent integration**: running services register/revoke `intent_recognize_<slug>` tools automatically; optionally contributes a system-prompt section listing available intent services.
+
+Tabs follow the order of use: **Intents → Models → Services → Vector (advanced) → Database**. Until the first service exists, a three-step onboarding strip sits on top of the page; in the basic edition the Vector tab carries a 🔒 and opens an upgrade explainer.
 
 ## Screenshots
 
@@ -57,24 +60,22 @@ User query
 
 ## Install
 
-Prerequisites: Node.js ≥ 20, DSH installed (`npm i -g @deepseek-ai/dsh`).
+Prerequisites: Node.js ≥ 20, DSH installed (`npm i -g @deepseek-ai/dsh`). **No database needed** — the basic edition works out of the box.
 
 ```sh
-# 1. Start PostgreSQL + pgvector (or reuse your own instance)
-docker compose up -d
-
-# 2. Install the plugin
+# 1. Install the plugin
 dsh plugin --profile web add dsh-intent-recognition
 # or from a local checkout / tarball
 dsh plugin --profile web add ./dsh-intent-recognition
-dsh plugin --profile web add ./dsh-intent-recognition-0.3.3.tgz
+dsh plugin --profile web add ./dsh-intent-recognition-0.7.0.tgz
 
-# 3. Restart `dsh web` (desktop: restart the app or reload the page, Ctrl+R)
+# 2. Restart `dsh web` (desktop: restart the app or reload the page, Ctrl+R)
 #    —— client bundles load from the boot graph at page start; a reload is
 #    required after install before the sidebar entry appears
-# 4. Click "Intent Recognition" in the left sidebar (or Settings → Intent Recognition)
-# 5. First run: open the "Database" tab, enter host/credentials, then
-#    "Test" → "Test & Save" — the pool hot-swaps immediately, no restart
+# 3. Click "Intent Recognition" in the left sidebar (or Settings → Intent Recognition)
+# 4. Configure in tab order: Intents → Models → Services — that's all it takes
+# 5. Need vector retrieval? Open the Database tab, save a PostgreSQL connection
+#    to upgrade — existing scenarios/intents/models/services migrate automatically
 ```
 
 The desktop install flow from the official npm registry (Plugins → Add plugin → enter `dsh-intent-recognition`, source = npm official registry):
@@ -83,7 +84,7 @@ The desktop install flow from the official npm registry (Plugins → Add plugin 
 | --- | --- | --- |
 | ![Add plugin](docs/screenshots/install-dialog.png) | ![Installing](docs/screenshots/install-progress.png) | ![Running](docs/screenshots/plugin-running.png) |
 
-> **When to configure the database**: after install, on first open of the page — not at install time. The DSN cannot live in the database itself, and installing a plugin should not require a ready-made YAML plus a running instance. The page-saved DSN persists to a per-user config file (below); the patch `databaseUrl` is only the fallback. While the database is unreachable the plugin still loads, the sidebar panel still opens, data routes answer 503, and a banner on the page guides recovery.
+> **When to switch editions**: start with the basic edition; upgrade on the Database tab when you need L2 vector retrieval. The switch is instant, local data migrates with ids and API keys preserved, and you can switch back to basic at any time — the local file stays untouched.
 
 > **Desktop note**: if the sidebar entry is missing after install/upgrade, reload the page first (Ctrl+R or restart the app). The page loads the plugin client roster once at boot — the official plugin manager shows the same "refresh" prompt after installs. If the entry is still missing after a reload, check Settings → Intent Recognition: both come from the same client bundle, and if neither renders the client half never loaded — confirm the component shows "running" on the plugin detail page.
 
@@ -91,27 +92,42 @@ The desktop install flow from the official npm registry (Plugins → Add plugin 
 
 The package declares `dsh.bundle.patch`, so `dsh plugin add` mounts it into the profile bundle stack automatically — no manual `cordis.patch.yml` editing.
 
-## Database connection (page-managed)
+## Editions: basic vs advanced
 
-The "Intent Recognition → Database" tab manages the connection end to end: a structured form (host/port/database/user/password/SSL) or a raw DSN, **Test connection** (also probes pgvector availability), **Test & Save** (persists + hot-swaps the pool without any restart), and **Clear page config** (fall back to the patch DSN).
+Since v0.7.0 the plugin ships two storage editions; a banner on first open explains which one is active:
 
-While the database is unreachable, a red banner at the top of the panel guides you to the Database tab; saving hot-swaps the pool and takes effect immediately:
+| | Basic (default) | Advanced |
+| --- | --- | --- |
+| Storage | Local JSON file (next to the connection config, e.g. `data.json`) | PostgreSQL + pgvector |
+| Database required | No — zero config | Yes (page-configured, instant effect) |
+| L1 rules / L3 Jev / L4 fine-tuned / L5 LLM | ✅ | ✅ |
+| L2 vector retrieval, vector lab, embedding rebuild | ❌ (tab shows 🔒; L2 is skipped at runtime with a trace note) | ✅ |
+| Best for | trying things out, rule-driven catalogs | large intent libraries, diverse phrasings, semantic recall |
+
+- **Upgrade**: fill in the PostgreSQL connection on the Database tab and "Test & Save". With "Migrate local data" on (default), existing scenarios/intents/models/services are copied into the database **keeping ids and API keys**, so agent tools and API callers notice nothing. Re-migration is idempotent (existing rows are skipped). Rebuild embeddings afterwards to enable L2.
+- **Downgrade**: "Switch back to basic" on the Database tab returns storage to the local file — **local data stays exactly as it was before the upgrade** (rows created in advanced are not written back), and the connection config is kept for the next upgrade.
+- **Edition resolution** (at boot): explicit basic choice > page-saved connection > patch `databaseUrl` (only if reachable) > basic fallback. The plugin always loads and the panel always opens.
+
+## Database connection (advanced edition)
+
+The "Intent Recognition → Database" tab manages the edition and the advanced connection: a "Storage edition" card on top shows the current edition, the local data file path, and per-table row counts. In the advanced edition it offers a structured form (host/port/database/user/password/SSL) or a raw DSN, **Test connection** (also probes pgvector availability), **Test & Save** (persists + hot-swaps storage without any restart), **Clear page config** (fall back to the patch DSN or basic), **Switch back to basic**, and **Migrate local data into this database** (available whenever local rows exist).
+
+While the database is unreachable (advanced edition), a red banner at the top of the panel guides you to the Database tab; saving hot-swaps storage and takes effect immediately:
 
 | Disconnected banner | Database tab (connected) |
 | --- | --- |
 | ![Disconnected banner](docs/screenshots/db-disconnected.png) | ![Database tab](docs/screenshots/database-config.png) |
 
-- **Priority**: page-saved DSN > `cordis.patch.yml` `databaseUrl` > built-in default.
-- **Persistence**: `%APPDATA%/dsh-intent-recognition/connection.json` (Windows), `~/Library/Application Support/dsh-intent-recognition/connection.json` (macOS), `~/.config/dsh-intent-recognition/connection.json` (Linux); override with the `DSH_INTENT_RECOGNITION_CONFIG` env var. File mode 0600; the password is masked as `***` in API responses (submitting `***` keeps the stored one).
-- **Fault tolerance**: an unreachable database never blocks plugin load; every management route except `/health` and `/connection*` returns 503 with a recovery banner in the UI. Fix the connection in the Database tab and save to recover.
-- **pgvector**: with `autoMigrate` on, a successful save runs `CREATE EXTENSION IF NOT EXISTS vector` plus schema migration automatically; the test button warns beforehand when the target lacks pgvector.
-- **Database maintenance (v0.6.0)**: below the connection form, **Check / Create / Drop database** buttons manage the DSN's target database. Create does everything in one shot — **create the database, install pgvector, and initialize all `ir_*` tables**. Drop is destructive: a red warning dialog requires typing the full database name to confirm, and system databases (`postgres`/`template0`/`template1`) are refused. Maintenance runs with the same credentials against the instance's `postgres` maintenance database, so it works even while the business database does not exist yet.
+- **Priority**: explicit basic choice > page-saved DSN > `cordis.patch.yml` `databaseUrl` (only counts when reachable) > basic fallback. An unreachable page-saved DSN never silently falls back to basic (that would split your data) — the panel still opens, management routes answer 503, and you recover by fixing the connection or explicitly switching back to basic.
+- **Persistence**: `%APPDATA%/dsh-intent-recognition/` (Windows), `~/Library/Application Support/dsh-intent-recognition/` (macOS), `~/.config/dsh-intent-recognition/` (Linux); override with the `DSH_INTENT_RECOGNITION_CONFIG` env var. Inside: `connection.json` (advanced DSN; password masked as `***` in API responses, submitting `***` keeps the stored one), `data.json` (basic-edition data), `storage.json` (explicit basic marker). All files are mode 0600.
+- **pgvector**: with `autoMigrate` on, a successful save runs `CREATE EXTENSION IF NOT EXISTS vector` plus schema migration automatically; the test button warns beforehand when the target lacks pgvector. A database without pgvector can be connected, but L2 stays unavailable (the page says so).
+- **Database maintenance**: below the connection form, **Check / Create / Drop database** buttons manage the DSN's target database. Create does everything in one shot — **create the database, install pgvector, and initialize all `ir_*` tables**. Drop is destructive: a red warning dialog requires typing the full database name to confirm, and system databases (`postgres`/`template0`/`template1`) are refused. Maintenance runs with the same credentials against the instance's `postgres` maintenance database, so it works even while the business database does not exist yet.
 
 ## Plugin configuration
 
 | Field | Default | Notes |
 | --- | --- | --- |
-| `databaseUrl` | `postgres://postgres:postgres@127.0.0.1:5432/dsh_intent` | Fallback DSN (page-saved config wins); pgvector must be available |
+| `databaseUrl` | `postgres://postgres:postgres@127.0.0.1:5432/dsh_intent` | Advanced-edition fallback DSN (page-saved config wins; only counts when reachable, otherwise basic edition); pgvector must be available |
 | `embeddingDim` | `1024` | Must match the configured embedding model; changing it requires an embedding rebuild |
 | `autoMigrate` | `true` | Create tables/indexes on load (HNSW cosine index, pgvector ≥ 0.5) |
 | `adminToken` | `''` | Bearer token protecting the management API; empty = DSH loopback only |
@@ -218,6 +234,8 @@ The layer-2 "confidence threshold (min similarity)" (`minScore`) in the service 
 
 ## Vector lab (layer-2 debugging)
 
+> Advanced-edition feature (requires pgvector). In the basic edition the tab shows 🔒 with an upgrade explainer; available after upgrading and rebuilding embeddings.
+
 The **Vector Lab** tab answers "why was recall wrong for this question":
 
 1. **Recall test**: pick a scenario, type any question, and the plugin replays the engine's real layer-2 logic (same `searchSimilar`, per-intent best chunk, minScore filter, TopK truncation). Optionally reference a service to inherit its embedding model and layer-2 threshold/TopK, or pick a model and tweak the threshold ad hoc. Two result tables: the **intent aggregation** (what layer 2 would actually emit downstream) and the **raw chunk hits** (every recalled slice with its score).
@@ -248,12 +266,13 @@ pnpm install
 pnpm typecheck
 pnpm build                     # emits lib/index.js + lib/client.js (esbuild)
 node test/smoke.mjs            # end-to-end pipeline (needs local PostgreSQL+pgvector, see test/README.md)
+node test/basic-mode.mjs       # basic-edition lifecycle: local CRUD/predict/Excel → upgrade migration → downgrade (needs local PostgreSQL)
 node test/cordis-load.mjs      # real Cordis host integration (tool registration / route dispatch / prompt)
-node test/connection.mjs       # offline boot + 503 guard with an unreachable database (no DB needed)
+node test/connection.mjs       # edition resolution: basic fallback, advanced-degraded 503 guard, downgrade recovery (no DB needed)
 node test/client-contract.mjs  # client bundle slot-registration contract (no browser needed)
 ```
 
-Source layout: `src/index.ts` (host entry / Cordis integration), `src/pipeline/engine.ts` (five-layer engine), `src/dispatcher.ts` (route dispatch: workflow/subagent/service), `src/service-tools.ts` (per-service tool registration), `src/routes.ts` (REST API), `src/db.ts` (PostgreSQL/pgvector, hot-swappable pool), `src/connection.ts` (page-managed connection), `src/models.ts` (model calls), `src/excel.ts` (import/export), `src/client/` (React management UI, `settings.section` + `main` + `sidebar.panellist` slots).
+Source layout: `src/index.ts` (host entry / Cordis integration), `src/pipeline/engine.ts` (five-layer engine), `src/dispatcher.ts` (route dispatch: workflow/subagent/service), `src/service-tools.ts` (per-service tool registration), `src/routes.ts` (REST API), `src/store.ts` (storage interface + basic-edition FileStore), `src/storage.ts` (edition management: resolution / upgrade migration / downgrade), `src/db.ts` (advanced PostgreSQL/pgvector, hot-swappable pool), `src/connection.ts` (page-managed connection), `src/models.ts` (model calls), `src/excel.ts` (import/export), `src/client/` (React management UI, `settings.section` + `main` + `sidebar.panellist` slots).
 
 ## License
 

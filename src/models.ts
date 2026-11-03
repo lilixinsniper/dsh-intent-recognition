@@ -38,6 +38,12 @@ async function postJson(m: ModelRow, path: string, body: unknown, timeoutMs: num
     } catch {
       throw new ModelCallError(`${m.kind} model ${m.name} returned non-JSON: ${text.slice(0, 300)}`)
     }
+  } catch (e) {
+    // Network failures (connection refused, DNS, abort/timeout) surface as
+    // raw TypeErrors from fetch — wrap them so engine layers record the
+    // failure in their trace instead of failing the whole prediction.
+    if (e instanceof ModelCallError) throw e
+    throw new ModelCallError(`${m.kind} model ${m.name} unreachable: ${(e as Error).message}`)
   } finally {
     clearTimeout(timer)
   }

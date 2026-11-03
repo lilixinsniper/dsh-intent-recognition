@@ -3,6 +3,7 @@
  * created idempotently on load when autoMigrate is on.
  */
 import pg from 'pg'
+import type { Store } from './store.ts'
 import type { IntentRow, ModelKind, ModelRow, ScenarioRow, ServiceRow } from './types.ts'
 
 const { Pool } = pg
@@ -14,7 +15,10 @@ export interface DbOptions {
   autoMigrate: boolean
 }
 
-export class IntentDb {
+export class IntentDb implements Store {
+  readonly kind = 'pg' as const
+  /** PostgreSQL always exposes the vector surface (pgvector required). */
+  readonly vectorCapable = true
   private _pool: Pool
   readonly dim: number
   /** True after the last successful connectivity probe (SELECT 1 / reconnect). */

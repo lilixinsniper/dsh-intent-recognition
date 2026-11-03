@@ -1,7 +1,7 @@
 {
   "name": "dsh-intent-recognition",
-  "version": "0.6.1",
-  "description": "DeepSeek Harness plugin: five-layer intent recognition (rules / vector / Jev / fine-tuned / LLM fallback) with PostgreSQL + pgvector, scenario & service management UI.",
+  "version": "0.7.0",
+  "description": "DeepSeek Harness plugin: five-layer intent recognition (rules / vector / Jev / fine-tuned / LLM fallback). Zero-config basic edition (local file storage) out of the box; advanced edition adds PostgreSQL + pgvector vector retrieval. Scenario & service management UI included.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -12,7 +12,6 @@
   },
   "files": [
     "lib",
-    "!lib/*.map",
     "cordis.patch.yml",
     "README.md",
     "README.zh.md",
@@ -56,7 +55,7 @@
     "catalog": {
       "category": "integration",
       "summary": {
-        "en": "Five-layer intent recognition pipeline with scenario/intent management, PostgreSQL + pgvector storage and API services.",
+        "en": "Five-layer intent recognition pipeline. Basic edition works out of the box (local storage); advanced edition unlocks pgvector retrieval. Scenario/intent management UI and API services.",
         "zh": "五层意图识别流水线：规则/向量/Jev/微调/LLM兜底，场景与意图管理、PostgreSQL + pgvector 存储、API 服务。"
       },
       "capabilities": [
@@ -87,6 +86,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "test": "node test/client-contract.mjs && node test/connection.mjs && node test/cordis-load.mjs && node test/smoke.mjs && node test/basic-mode.mjs",
     "typecheck": "tsc --noEmit",
     "prepublishOnly": "npm run typecheck && npm run build"
   },

@@ -10,10 +10,10 @@
  * first-party tools hand to ctx.tools.register() across all supported hosts.
  */
 import type { Context } from '@deepseek-ai/cordis'
-import type { IntentDb } from './db.ts'
 import { executeRoute, shouldExecuteRoute } from './dispatcher.ts'
 import type { HostSeams } from './dispatcher.ts'
 import type { IntentEngine } from './pipeline/engine.ts'
+import type { Store } from './store.ts'
 import type { PredictResult, ServiceRow } from './types.ts'
 
 interface ToolsService {
@@ -50,7 +50,7 @@ export class ServiceToolManager {
 
   constructor(
     private readonly ctx: Context,
-    private readonly db: IntentDb,
+    private readonly db: Store,
     private readonly engine: IntentEngine,
     private readonly host: HostSeams,
   ) {}

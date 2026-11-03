@@ -9,8 +9,8 @@
  *
  * Every layer is toggleable per service; a disabled layer is skipped.
  */
-import type { IntentDb } from '../db.ts'
 import { ModelCallError, classifyFineTuned, classifyJev, embedTexts, llmFallback } from '../models.ts'
+import type { Store } from '../store.ts'
 import { DEFAULT_ROUTE, JEV_MODES } from '../types.ts'
 import type { Candidate, IntentRow, IntentRoute, JevMode, LayerTrace, ModelRow, PredictResult, ScenarioRow, ServiceRow } from '../types.ts'
 
@@ -48,7 +48,7 @@ interface LayerOutcome {
 }
 
 export class IntentEngine {
-  constructor(private readonly db: IntentDb) {}
+  constructor(private readonly db: Store) {}
 
   async predict(service: ServiceRow, query: string, context: string[] = []): Promise<PredictResult> {
     const started = Date.now()
@@ -183,6 +183,11 @@ export class IntentEngine {
     const cfg = service.layers?.l2 ?? { enabled: true }
     const t0 = Date.now()
     if (!cfg.enabled) return { hit: false, trace: this.trace('l2', false, false, { reason: 'disabled' }, t0) }
+    // Basic edition (local file storage) has no pgvector: skip the layer and
+    // say so in the trace instead of failing the prediction.
+    if (!this.db.vectorCapable) {
+      return { hit: false, trace: this.trace('l2', false, false, { reason: 'basic edition: vector retrieval requires PostgreSQL (advanced)' }, t0) }
+    }
     if (!embedding) return { hit: false, trace: this.trace('l2', true, false, { reason: 'no embedding model configured' }, t0) }
     const topK = Number(cfg.topK ?? 8)
     const minScore = Number(cfg.minScore ?? 0.5)

@@ -66,7 +66,8 @@ const ROUTE_TYPE_OPTIONS: Array<{ value: IntentRoute['type']; label: string; hin
   { value: 'service', label: '插件服务', hint: '调用其他插件的 Cordis 服务（target 填 服务名.方法名）' },
 ]
 
-export function IntentsTab() {
+export function IntentsTab(props: { mode?: 'basic' | 'advanced' }) {
+  const basic = props.mode === 'basic'
   const [scenarios, setScenarios] = useState<Scenario[]>([])
   const [activeId, setActiveId] = useState<string>('')
   const [intents, setIntents] = useState<Intent[]>([])
@@ -187,7 +188,7 @@ export function IntentsTab() {
               </span>
             </div>
             <div className="ir-muted ir-card-desc">{s.description || '—'}</div>
-            <div className="ir-muted">意图 {s.intent_count} · 向量 {s.embedding_count}</div>
+            <div className="ir-muted">意图 {s.intent_count}{basic ? '' : ` · 向量 ${s.embedding_count}`}</div>
           </div>
         ))}
         {scenarios.length === 0 && <div className="ir-muted">还没有场景，先新建一个。</div>}
@@ -208,11 +209,13 @@ export function IntentsTab() {
               <button className="ir-btn" onClick={() => fileRef.current?.click()}>导入 Excel</button>
               <input ref={fileRef} type="file" accept=".xlsx" style={{ display: 'none' }}
                 onChange={e => { const f = e.target.files?.[0]; if (f) onImportFile(f); e.target.value = '' }} />
-              <button className="ir-btn" onClick={() => {
-                api.get<{ models: ModelOpt[] }>('/models?kind=embedding')
-                  .then(d => { setEmbModels(d.models); setEmbModelId(d.models[0]?.id ?? ''); setRebuildOpen(true) })
-                  .catch(e => setError(e.message))
-              }}>重建向量</button>
+              {!basic && (
+                <button className="ir-btn" onClick={() => {
+                  api.get<{ models: ModelOpt[] }>('/models?kind=embedding')
+                    .then(d => { setEmbModels(d.models); setEmbModelId(d.models[0]?.id ?? ''); setRebuildOpen(true) })
+                    .catch(e => setError(e.message))
+                }}>重建向量</button>
+              )}
               <button className="ir-btn" onClick={() => setRuleForm({
                 greeting: fromList(active.rule_config?.greeting_keywords),
                 exit: fromList(active.rule_config?.exit_keywords),

@@ -1,11 +1,13 @@
 /**
  * dsh-intent-recognition — host half.
  *
- * Five-layer intent recognition pipeline plugin for DeepSeek Harness:
- * PostgreSQL + pgvector storage, management REST API, per-service agent tools
- * with in-tool route dispatch (workflow / subagent / Cordis service), a
- * process-local `intentRecognition` service for other plugins, and a dynamic
- * system-prompt section describing the live routing fabric.
+ * Five-layer intent recognition pipeline plugin for DeepSeek Harness.
+ * Two storage editions: basic (local JSON file, zero setup, no vector layer)
+ * and advanced (PostgreSQL + pgvector, full pipeline). Management REST API,
+ * per-service agent tools with in-tool route dispatch (workflow / subagent /
+ * Cordis service), a process-local `intentRecognition` service for other
+ * plugins, and a dynamic system-prompt section describing the live routing
+ * fabric.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
@@ -16,6 +18,7 @@ import { Router, sendError, bearerOf, sendJson } from './http.ts'
 import { IntentEngine } from './pipeline/engine.ts'
 import { buildRouter } from './routes.ts'
 import { ServiceToolManager } from './service-tools.ts'
+import { StorageManager } from './storage.ts'
 import type { PredictResult } from './types.ts'
 
 export const name = 'dsh-intent-recognition'
@@ -24,9 +27,10 @@ export const inject = ['webServer']
 /** Plugin configuration, sourced from the bundle patch / profile config. */
 export interface Config {
   /**
-   * PostgreSQL connection string (pgvector extension required). Acts as the
-   * fallback only — a connection saved from the management page (persisted in
-   * the per-user config file) takes priority over this value.
+   * PostgreSQL connection string (pgvector extension required). Optional
+   * since 0.7.0: without a reachable target the plugin runs in the basic
+   * edition (local JSON storage, no vector layer). A connection saved from
+   * the management page takes priority over this value.
    */
   databaseUrl: string
   /** Embedding dimension; must match the configured vector model. */
@@ -52,11 +56,13 @@ export const Config: Schema<Config> = Schema.object({
 
 const API_PREFIX = '/dsh-intent-recognition/api'
 
-/** Routes that stay available while the database is disconnected. */
+/** Routes that stay available in the basic edition / while PG is disconnected. */
 const CONNECTION_PATHS = new Set([
   '/health', '/connection', '/connection/test',
   // 数据库维护：当前库缺失/未连接时也必须可用（否则无法页面建库自救）
   '/connection/database/check', '/connection/database/create', '/connection/database/drop',
+  // 版本切换：高级版断连时也要能切回基础版自救
+  '/storage', '/storage/mode', '/storage/migrate',
 ])
 
 /** Process-local face offered to other plugins as `ctx.intentRecognition`. */
@@ -68,10 +74,13 @@ export interface IntentRecognitionFace {
 }
 
 export async function apply(ctx: Context, config: Config): Promise<void> {
-  const db = new IntentDb({
-    databaseUrl: config.databaseUrl,
+  // Storage edition manager: resolves basic (local file) vs advanced
+  // (PostgreSQL) at boot, owns hot-swap on upgrade/downgrade.
+  const storage = new StorageManager({
+    bundleUrl: config.databaseUrl,
     embeddingDim: config.embeddingDim,
     autoMigrate: config.autoMigrate,
+    logger: ctx.logger,
   })
 
   // Page-managed connection: saved file > bundle patch. Never fail plugin
@@ -84,11 +93,14 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       autoMigrate: false,
     }),
     bundleUrl: config.databaseUrl,
-    db,
+    storage,
     autoMigrate: config.autoMigrate,
     logger: ctx.logger,
   })
   await connection.init()
+
+  // Stable store face: delegates to whichever edition is currently active.
+  const db = storage.proxy
 
   const engine = new IntentEngine(db)
 
@@ -133,6 +145,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     engine,
     adminToken: config.adminToken,
     connection,
+    storage,
     toolStatus: serviceId => toolManager.statusOf(serviceId),
     onServicesChanged: async () => {
       if (config.registerTool) await toolManager.reconcile().catch(() => {})
@@ -156,11 +169,11 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
             return
           }
         }
-        // While the database is down only the recovery surface stays open:
-        // health status and the connection management endpoints.
+        // In the advanced edition a dead database leaves only the recovery
+        // surface open: health, connection management and edition switching.
         if (!db.connected && !CONNECTION_PATHS.has(sub)) {
           sendJson(res, 503, {
-            error: '数据库未连接：请先在「意图识别 → 数据库」页完成 PostgreSQL 配置（测试通过并保存后即时生效）',
+            error: '数据库未连接：请先在「意图识别 → 数据库」页修复 PostgreSQL 配置，或执行 POST /storage/mode {mode:"basic"} 切回基础版（本地存储）',
           })
           return
         }
@@ -203,7 +216,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   ctx.effect(() => () => {
     toolManager.disposeAll()
     disposeRoute()
-    return db.close()
+    return storage.close()
   })
-  ctx.logger.info('dsh-intent-recognition ready: api at %s', API_PREFIX)
+  ctx.logger.info('dsh-intent-recognition ready: %s edition, api at %s', storage.mode === 'basic' ? 'basic (local file)' : 'advanced (PostgreSQL)', API_PREFIX)
 }

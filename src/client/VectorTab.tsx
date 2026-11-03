@@ -47,7 +47,31 @@ function ScoreBar(props: { score: number; pass: boolean }) {
   )
 }
 
-export function VectorTab() {
+export function VectorTab(props: { basic?: boolean; onUpgrade?: () => void }) {
+  // 基础版（本地文件存储）没有 pgvector：用升级引导页替代实验室，不发请求。
+  if (props.basic) {
+    return (
+      <div className="ir-card pad" style={{ textAlign: 'center', padding: '48px 32px' }}>
+        <div style={{ fontSize: 40, marginBottom: 12 }}>🔒</div>
+        <h3 style={{ margin: '0 0 8px' }}>向量检索（层2）是高级版功能</h3>
+        <div className="ir-muted" style={{ maxWidth: 560, margin: '0 auto', lineHeight: 1.9, textAlign: 'left' }}>
+          向量召回依赖 PostgreSQL + pgvector。基础版把全部配置保存在本机文件中，开箱即用，
+          但不包含本页的召回测试、切片浏览与覆盖率概览。
+          <br />
+          <br />
+          <b>升级方式：</b>到「数据库」页填写一个 PostgreSQL 连接并保存，即自动升级为高级版——
+          本地已有的场景、意图、模型、服务会<b>自动迁移</b>，无需重新配置；升级后在此处一键「重建向量」即可启用层2。
+        </div>
+        <div style={{ marginTop: 20 }}>
+          <button className="ir-btn primary" onClick={props.onUpgrade}>前往升级</button>
+        </div>
+      </div>
+    )
+  }
+  return <VectorLab />
+}
+
+function VectorLab() {
   const [scenarios, setScenarios] = useState<ScenarioOpt[]>([])
   const [models, setModels] = useState<ModelOpt[]>([])
   const [services, setServices] = useState<ServiceOpt[]>([])

@@ -23,7 +23,8 @@ const KINDS: Array<{ key: Model['kind']; label: string; hint: string }> = [
 
 const emptyForm = { name: '', kind: 'embedding' as Model['kind'], base_url: '', api_key: '', model: '', api_style: 'openai' as 'openai' | 'http', extra: '' }
 
-export function ModelsTab() {
+export function ModelsTab(props: { mode?: 'basic' | 'advanced' }) {
+  const basic = props.mode === 'basic'
   const [models, setModels] = useState<Model[]>([])
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -96,7 +97,13 @@ export function ModelsTab() {
         const rows = models.filter(m => m.kind === k.key)
         return (
           <div key={k.key} className="ir-card">
-            <div className="ir-card-title"><span>{k.label}</span><span className="ir-muted">{k.hint}</span></div>
+            <div className="ir-card-title">
+              <span>{k.label}</span>
+              <span className="ir-muted">
+                {k.hint}
+                {basic && k.key === 'embedding' ? '（基础版暂不生效，升级高级版后用于层2）' : ''}
+              </span>
+            </div>
             <div className="ir-table-wrap">
             <table className="ir-table">
               <thead><tr><th>名称</th><th>模型</th><th>Base URL</th><th>接口样式</th><th></th></tr></thead>

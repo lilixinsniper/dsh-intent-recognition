@@ -90,7 +90,8 @@ const defaultLayers = (): Layers => ({
   l5: { enabled: true },
 })
 
-export function ServicesTab() {
+export function ServicesTab(props: { mode?: 'basic' | 'advanced' }) {
+  const basic = props.mode === 'basic'
   const [services, setServices] = useState<Service[]>([])
   const [scenarios, setScenarios] = useState<ScenarioOpt[]>([])
   const [models, setModels] = useState<ModelOpt[]>([])
@@ -238,15 +239,21 @@ export function ServicesTab() {
             <div className="ir-layers">
               {LAYER_META.map(l => {
                 const cfg = form.layers[l.key]
+                const lockedBasic = basic && l.key === 'l2'
                 return (
                   <div key={l.key} className="ir-layer">
                     <span className="name">{l.name}</span>
-                    <label className="ir-row" style={{ gap: 4, fontSize: 12, cursor: 'pointer' }}>
-                      <input type="checkbox" checked={cfg.enabled}
+                    <label className="ir-row" style={{ gap: 4, fontSize: 12, cursor: lockedBasic ? 'not-allowed' : 'pointer' }}>
+                      <input type="checkbox" checked={cfg.enabled} disabled={lockedBasic}
                         onChange={e => setForm({ ...form, layers: { ...form.layers, [l.key]: { ...cfg, enabled: e.target.checked } } })} />
                       启用
                     </label>
                     <div className="params">
+                      {lockedBasic && (
+                        <div className="ir-muted" style={{ flexBasis: '100%', fontSize: 12, lineHeight: 1.6 }}>
+                          基础版（本地存储）不包含向量检索，层2 在运行时自动跳过；升级到高级版（PostgreSQL + pgvector）后可用。
+                        </div>
+                      )}
                       {l.params.map(p => (
                         <label key={p.k}>{p.label}
                           <input type="number" step="any" value={String(cfg[p.k] ?? '')} disabled={!cfg.enabled}
@@ -287,7 +294,8 @@ export function ServicesTab() {
               </select>
             </Field>
             {MODEL_SLOTS.map(slot => (
-              <Field key={slot.key} label={slot.label}>
+              <Field key={slot.key} label={slot.label}
+                hint={basic && slot.key === 'embedding' ? '基础版不生效（无向量层），可先配置，升级高级版后自动启用' : undefined}>
                 <select className="ir-select" value={form.models[slot.key] ?? ''}
                   onChange={e => setForm({ ...form, models: { ...form.models, [slot.key]: e.target.value || null } })}>
                   <option value="">（未配置）</option>

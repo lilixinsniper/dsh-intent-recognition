@@ -5,22 +5,25 @@
  */
 import { randomBytes } from 'node:crypto'
 import type { ConnectionManager } from './connection.ts'
-import type { IntentDb } from './db.ts'
 import { buildIntentWorkbook, intentTemplateFilename, parseIntentWorkbook } from './excel.ts'
 import { HttpError, Router, bearerOf, readBody, sendJson } from './http.ts'
 import { draftJevConfigRuleBased, draftJevConfigWithLlm } from './jev-draft.ts'
 import { embedTexts } from './models.ts'
 import type { IntentEngine } from './pipeline/engine.ts'
 import { toolNameOf } from './service-tools.ts'
+import { BASIC_VECTOR_MESSAGE, type Store } from './store.ts'
+import type { StorageManager } from './storage.ts'
 import { JEV_MODES } from './types.ts'
 import type { IntentRoute, ModelKind, ModelRow, RouteMode, ServiceLayers } from './types.ts'
 
 export interface ApiDeps {
-  db: IntentDb
+  db: Store
   engine: IntentEngine
   adminToken: string
   /** Page-managed PostgreSQL connection (health, test, hot-swap). */
   connection: ConnectionManager
+  /** Edition manager (basic local file / advanced PostgreSQL). */
+  storage: StorageManager
   /** Agent-tool registration state per service (chat-integration visibility). */
   toolStatus?: (serviceId: string) => { registered: boolean; error?: string }
   /** Called after any service mutation so agent tools can reconcile. */
@@ -88,15 +91,23 @@ export function buildRouter(deps: ApiDeps): Router {
   const { db, engine } = deps
   const r = new Router()
 
+  /** Vector (layer-2) surface is advanced-edition only. */
+  const requireVector = (): void => {
+    if (!db.vectorCapable) throw new HttpError(400, BASIC_VECTOR_MESSAGE)
+  }
+
   // ---------- health & connection (available even while disconnected) ----------
   r.get('/health', async (_req, res) => {
-    const s = deps.connection.state()
+    const st = await deps.storage.state()
     sendJson(res, 200, {
-      ok: s.connected,
+      ok: st.connected,
       name: 'dsh-intent-recognition',
-      connected: s.connected,
-      source: s.source,
-      ...(s.error !== undefined ? { error: s.error } : {}),
+      connected: st.connected,
+      /** basic = local JSON file; advanced = PostgreSQL + pgvector. */
+      mode: st.mode,
+      vector: st.vectorCapable,
+      source: st.source,
+      ...(st.error !== undefined ? { error: st.error } : {}),
     })
   })
 
@@ -111,14 +122,36 @@ export function buildRouter(deps: ApiDeps): Router {
 
   r.put('/connection', async (req, res) => {
     const body = await readBody(req)
-    const connection = await deps.connection.update(body)
+    const { connection, migration } = await deps.connection.update(body)
+    await deps.onServicesChanged?.()
+    sendJson(res, 200, { connection, migration })
+  })
+
+  r.delete('/connection', async (_req, res) => {
+    const { connection } = await deps.connection.reset()
     await deps.onServicesChanged?.()
     sendJson(res, 200, { connection })
   })
 
-  r.delete('/connection', async (_req, res) => {
-    const connection = await deps.connection.reset()
-    sendJson(res, 200, { connection })
+  // ---------- storage edition (basic / advanced) ----------
+  r.get('/storage', async (_req, res) => {
+    sendJson(res, 200, await deps.storage.state())
+  })
+
+  r.post('/storage/mode', async (req, res) => {
+    const body = (await readBody(req)) as { mode?: unknown }
+    if (body.mode !== 'basic') {
+      throw new HttpError(400, '仅支持切回基础版（mode: "basic"）；升级高级版请在「数据库」页保存 PostgreSQL 连接')
+    }
+    await deps.storage.downgrade()
+    await deps.onServicesChanged?.()
+    sendJson(res, 200, { storage: await deps.storage.state() })
+  })
+
+  r.post('/storage/migrate', async (_req, res) => {
+    const migration = await deps.storage.migrateLocalToPg()
+    await deps.onServicesChanged?.()
+    sendJson(res, 200, { migration })
   })
 
   // 数据库维护：按页面表单指向的服务器检查/创建/删除数据库（当前库不可用时也可用）
@@ -232,6 +265,7 @@ export function buildRouter(deps: ApiDeps): Router {
   })
 
   r.post('/scenarios/:id/embeddings/rebuild', async (req, res, p) => {
+    requireVector()
     const body = (await readBody(req)) as { model_id?: string }
     const modelId = requireString(body.model_id, 'model_id')
     const model = await db.getModel(modelId)
@@ -246,10 +280,12 @@ export function buildRouter(deps: ApiDeps): Router {
 
   // ---------- vector lab（向量检索实验室） ----------
   r.get('/vector/overview', async (_req, res) => {
+    requireVector()
     sendJson(res, 200, { scenarios: await db.embeddingOverview() })
   })
 
   r.get('/vector/chunks', async (req, res) => {
+    requireVector()
     const url = new URL(req.url ?? '', 'http://localhost')
     const scenarioId = requireString(url.searchParams.get('scenario_id'), 'scenario_id')
     const intentId = url.searchParams.get('intent_id') || undefined
@@ -262,6 +298,7 @@ export function buildRouter(deps: ApiDeps): Router {
   })
 
   r.delete('/vector/chunks', async (req, res) => {
+    requireVector()
     const url = new URL(req.url ?? '', 'http://localhost')
     const intentId = requireString(url.searchParams.get('intent_id'), 'intent_id')
     const example = requireString(url.searchParams.get('example'), 'example')
@@ -276,6 +313,7 @@ export function buildRouter(deps: ApiDeps): Router {
    * 用于复盘「这个问题为什么召回不准」。
    */
   r.post('/vector/test', async (req, res) => {
+    requireVector()
     const body = (await readBody(req)) as Record<string, unknown>
     const scenarioId = requireString(body.scenario_id, 'scenario_id')
     const query = requireString(body.query, 'query')

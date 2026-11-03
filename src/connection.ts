@@ -1,25 +1,35 @@
 /**
- * Page-managed PostgreSQL connection.
+ * Page-managed PostgreSQL connection (advanced edition).
  *
  * The connection string cannot live in the database itself, so the
  * configuration saved from the web UI is persisted to a per-user JSON file.
- * Resolution priority:
+ * Resolution priority (see storage.ts for the full edition boot order):
  *
- *   page-saved file  >  cordis.patch.yml `databaseUrl`  >  schema default
+ *   page-saved file  >  cordis.patch.yml `databaseUrl`  >  basic edition
  *
  * The manager never throws at plugin load: when the target is unreachable the
  * plugin still boots (the sidebar panel renders), management routes answer
- * 503, and /health + /connection* stay available so the UI can fix and
- * hot-swap the connection without a restart.
+ * 503, and /health + /connection* + /storage* stay available so the UI can
+ * fix the connection, or fall back to the basic edition, without a restart.
  */
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
 import pg, { type Pool as PgPool } from 'pg'
-import type { IntentDb } from './db.ts'
 import { HttpError } from './http.ts'
+import {
+  clearSavedConnection,
+  configFilePath,
+  friendlyPgError,
+  maskUrl,
+  probeUrl,
+  readSavedConnection,
+  writeSavedConnection,
+  type MigrationReport,
+  type StorageManager,
+} from './storage.ts'
 
 const { Pool } = pg
+
+// Re-export kept for existing importers; the canonical home is storage.ts.
+export { configFilePath }
 
 export interface ConnectionFields {
   host: string
@@ -32,7 +42,7 @@ export interface ConnectionFields {
 }
 
 export interface ConnectionState {
-  /** A connection target exists. */
+  /** A connection target exists (advanced edition active or page-saved). */
   configured: boolean
   /** Last probe succeeded. */
   connected: boolean
@@ -48,16 +58,25 @@ export interface ConnectionState {
   filePath: string
 }
 
+export interface ConnectionUpdateResult {
+  connection: ConnectionState
+  /** Local-data copy report when the save ran a basic → advanced upgrade. */
+  migration: MigrationReport | null
+}
+
 export interface ConnectionManager {
-  /** Resolve the initial target (saved file or bundle fallback) and probe it. Never throws. */
+  /** Resolve the initial edition (delegates to the StorageManager). Never throws. */
   init(): Promise<void>
   state(): ConnectionState
   /** Probe a candidate target without saving (for the "测试连接" button). */
   test(body: unknown): Promise<{ ok: true; latency_ms: number; pgvector: boolean }>
-  /** Probe, persist and hot-swap the pool. Throws HttpError on failure; the old pool is kept. */
-  update(body: unknown): Promise<ConnectionState>
-  /** Remove the page-saved file and fall back to the bundle-patch URL. */
-  reset(): Promise<ConnectionState>
+  /**
+   * Probe, persist and hot-swap to the target. Throws HttpError on failure;
+   * the current edition and data stay untouched.
+   */
+  update(body: unknown): Promise<ConnectionUpdateResult>
+  /** Remove the page-saved file and re-run auto resolution. */
+  reset(): Promise<ConnectionUpdateResult>
   /** Check whether the database named by the candidate target exists on that server. */
   databaseInfo(body: unknown): Promise<{ database: string; exists: boolean }>
   /** Create the database on the target server, install pgvector and initialize all tables. */
@@ -68,47 +87,11 @@ export interface ConnectionManager {
 
 export interface ConnectionManagerDeps {
   bundleUrl: string
-  db: IntentDb
+  storage: StorageManager
   autoMigrate: boolean
   logger: { info: (...args: unknown[]) => void; warn: (...args: unknown[]) => void }
   /** Build a throwaway migrator bound to another database URL (used after CREATE DATABASE). */
   makeMigrator: (url: string) => { migrate(): Promise<void>; close(): Promise<void> }
-}
-
-/** Absolute path of the page-saved connection file (per-OS config dir). */
-export function configFilePath(): string {
-  const fromEnv = process.env.DSH_INTENT_RECOGNITION_CONFIG
-  if (fromEnv && fromEnv.trim() !== '') return fromEnv
-  const home = homedir()
-  const base =
-    process.platform === 'win32'
-      ? process.env.APPDATA ?? join(home, 'AppData', 'Roaming')
-      : process.platform === 'darwin'
-        ? join(home, 'Library', 'Application Support')
-        : process.env.XDG_CONFIG_HOME ?? join(home, '.config')
-  return join(base, 'dsh-intent-recognition', 'connection.json')
-}
-
-function readSaved(filePath: string): string | null {
-  try {
-    const raw = JSON.parse(readFileSync(filePath, 'utf8')) as { databaseUrl?: unknown }
-    return typeof raw.databaseUrl === 'string' && raw.databaseUrl.trim() !== '' ? raw.databaseUrl.trim() : null
-  } catch {
-    return null
-  }
-}
-
-function writeSaved(filePath: string, databaseUrl: string): void {
-  mkdirSync(dirname(filePath), { recursive: true })
-  writeFileSync(filePath, JSON.stringify({ databaseUrl }, null, 2) + '\n', { mode: 0o600 })
-}
-
-function clearSaved(filePath: string): void {
-  try {
-    if (existsSync(filePath)) unlinkSync(filePath)
-  } catch {
-    /* best effort */
-  }
 }
 
 function passwordOf(url: string): string {
@@ -151,40 +134,6 @@ function fieldsFromUrl(url: string): ConnectionFields {
     }
   } catch {
     return fallback
-  }
-}
-
-function maskUrl(url: string): string {
-  try {
-    const u = new URL(url)
-    if (u.password !== '') u.password = '***'
-    return u.toString()
-  } catch {
-    return url.replace(/(postgres(?:ql)?:\/\/[^:/?#]*:)[^@]*@/i, '$1***@')
-  }
-}
-
-function friendlyPgError(err: unknown): string {
-  const msg = err instanceof Error ? err.message : String(err)
-  if (msg.includes('ECONNREFUSED')) return `无法连接 PostgreSQL（连接被拒绝）——请确认服务已启动且地址端口正确：${msg}`
-  if (msg.includes('ETIMEDOUT') || msg.includes('timeout')) return `连接 PostgreSQL 超时：${msg}`
-  if (msg.includes('password authentication failed')) return `PostgreSQL 账号或密码错误：${msg}`
-  if (msg.includes('does not exist')) return `数据库不存在（可先用 createdb 创建）：${msg}`
-  return msg
-}
-
-/** Probe a candidate URL: connectivity + pgvector availability. Throws HttpError(400) on failure. */
-async function probeUrl(url: string): Promise<{ ok: true; latency_ms: number; pgvector: boolean }> {
-  const pool = new Pool({ connectionString: url, max: 1, connectionTimeoutMillis: 8000 })
-  const t0 = Date.now()
-  try {
-    await pool.query('SELECT 1')
-    const r = await pool.query(`SELECT 1 FROM pg_available_extensions WHERE name = 'vector'`)
-    return { ok: true, latency_ms: Date.now() - t0, pgvector: (r.rowCount ?? 0) > 0 }
-  } catch (err) {
-    throw new HttpError(400, friendlyPgError(err))
-  } finally {
-    await pool.end().catch(() => {})
   }
 }
 
@@ -252,114 +201,56 @@ async function withPool<T>(url: string, fn: (pool: PgPool) => Promise<T>): Promi
 }
 
 export function createConnectionManager(deps: ConnectionManagerDeps): ConnectionManager {
-  const { bundleUrl, db, autoMigrate, logger } = deps
+  const { bundleUrl, storage } = deps
   const filePath = configFilePath()
-  let currentUrl = bundleUrl
-  let source: 'page' | 'bundle' = 'bundle'
-  let lastError: string | undefined
 
-  const maybeMigrate = async (): Promise<void> => {
-    if (!autoMigrate) return
-    try {
-      await db.migrate()
-    } catch (err) {
-      lastError = `数据库已连接，但自动建表/迁移失败：${friendlyPgError(err)}`
-      logger.warn('dsh-intent-recognition: migrate failed: %s', lastError)
-    }
-  }
+  /** The URL form fields/test fall back to: active target, else bundle patch. */
+  const currentUrl = (): string => storage.snapshot().databaseUrlRaw ?? bundleUrl
 
-  const probe = async (): Promise<void> => {
-    try {
-      await db.pool.query('SELECT 1')
-      db.connected = true
-      lastError = undefined
-      await maybeMigrate()
-    } catch (err) {
-      db.connected = false
-      lastError = friendlyPgError(err)
-      logger.warn('dsh-intent-recognition: database unreachable (%s); waiting for page configuration at %s', lastError, filePath)
-    }
-  }
-
-  return {
+  const manager: ConnectionManager = {
     async init() {
-      const saved = readSaved(filePath)
-      if (saved !== null && saved !== bundleUrl) {
-        source = 'page'
-        currentUrl = saved
-        try {
-          await db.reconnect(saved)
-          lastError = undefined
-          await maybeMigrate()
-          return
-        } catch (err) {
-          db.connected = false
-          lastError = friendlyPgError(err)
-          logger.warn('dsh-intent-recognition: saved connection failed (%s)', lastError)
-          return
-        }
-      }
-      source = saved !== null ? 'page' : 'bundle'
-      currentUrl = saved ?? bundleUrl
-      await probe()
+      await storage.init()
     },
 
     state(): ConnectionState {
+      const snap = storage.snapshot()
+      const url = snap.databaseUrlRaw ?? bundleUrl
       return {
-        configured: currentUrl.trim() !== '',
-        connected: db.connected,
-        source,
-        databaseUrl: maskUrl(currentUrl),
-        fields: fieldsFromUrl(currentUrl),
-        ...(lastError !== undefined ? { error: lastError } : {}),
+        configured: snap.mode === 'advanced' || readSavedConnection(filePath) !== null,
+        connected: snap.mode === 'advanced' && snap.connected,
+        source: snap.source ?? 'bundle',
+        databaseUrl: maskUrl(url),
+        fields: fieldsFromUrl(url),
+        ...(snap.error !== undefined ? { error: snap.error } : {}),
         filePath,
       }
     },
 
     async test(body) {
-      return probeUrl(urlFromBody(body, currentUrl))
+      return probeUrl(urlFromBody(body, currentUrl()))
     },
 
     async update(body) {
-      const url = urlFromBody(body, currentUrl)
-      const probeResult = await probeUrl(url) // throws 400; old pool untouched
+      const url = urlFromBody(body, currentUrl())
+      const probeResult = await probeUrl(url) // throws 400; current edition untouched
       try {
-        writeSaved(filePath, url)
+        writeSavedConnection(filePath, url)
       } catch (err) {
         throw new HttpError(500, `连接正常，但配置保存失败（${friendlyPgError(err)}）。可通过环境变量 DSH_INTENT_RECOGNITION_CONFIG 指定可写的配置文件路径`)
       }
-      try {
-        await db.reconnect(url)
-      } catch (err) {
-        throw new HttpError(500, `连接测试通过但切换失败：${friendlyPgError(err)}`)
-      }
-      currentUrl = url
-      source = 'page'
-      lastError = probeResult.pgvector
-        ? undefined
-        : '数据库已连接，但未安装 pgvector 扩展（层2 向量检索不可用）'
-      // When pgvector is missing, migrate() will surface the precise message.
-      await maybeMigrate()
-      return this.state()
+      const migrateData = ((body ?? {}) as Record<string, unknown>).migrate !== false
+      const migration = await storage.upgrade(url, migrateData)
+      if (!probeResult.pgvector) storage.noteWarning('数据库已连接，但未安装 pgvector 扩展（层2 向量检索不可用）')
+      return { connection: manager.state(), migration }
     },
 
     async reset() {
-      clearSaved(filePath)
-      source = 'bundle'
-      currentUrl = bundleUrl
-      try {
-        await db.reconnect(bundleUrl)
-        lastError = undefined
-        await maybeMigrate()
-      } catch (err) {
-        db.connected = false
-        lastError = friendlyPgError(err)
-      }
-      return this.state()
+      await storage.resetToAuto()
+      return { connection: manager.state(), migration: null }
     },
 
     async databaseInfo(body) {
-      const url = urlFromBody(body, currentUrl)
+      const url = urlFromBody(body, currentUrl())
       const database = databaseNameOf(url)
       return withPool(maintenanceUrl(url), async pool => {
         const r = await pool.query('SELECT 1 FROM pg_database WHERE datname = $1', [database])
@@ -368,7 +259,7 @@ export function createConnectionManager(deps: ConnectionManagerDeps): Connection
     },
 
     async databaseCreate(body) {
-      const url = urlFromBody(body, currentUrl)
+      const url = urlFromBody(body, currentUrl())
       const database = databaseNameOf(url)
       if (FORBIDDEN_DATABASES.has(database)) throw new HttpError(400, `不允许操作系统库 ${database}`)
       // 1) create the database (idempotent-ish: existing db -> friendly error)
@@ -385,7 +276,7 @@ export function createConnectionManager(deps: ConnectionManagerDeps): Connection
         await withPool(url, pool => pool.query('CREATE EXTENSION IF NOT EXISTS vector'))
       } catch (err) {
         vector = false
-        logger.warn('dsh-intent-recognition: CREATE EXTENSION vector failed on %s: %s', database, friendlyPgError(err))
+        deps.logger.warn('dsh-intent-recognition: CREATE EXTENSION vector failed on %s: %s', database, friendlyPgError(err))
       }
       // 3) initialize all plugin tables in one go
       let tables = true
@@ -398,14 +289,13 @@ export function createConnectionManager(deps: ConnectionManagerDeps): Connection
         }
       } catch (err) {
         tables = false
-        lastError = `数据库 ${database} 已创建，但初始化表结构失败：${friendlyPgError(err)}`
-        logger.warn('dsh-intent-recognition: init tables failed on %s: %s', database, lastError)
+        deps.logger.warn('dsh-intent-recognition: init tables failed on %s: %s', database, friendlyPgError(err))
       }
       return { database, created: true, vector, tables }
     },
 
     async databaseDrop(body) {
-      const url = urlFromBody(body, currentUrl)
+      const url = urlFromBody(body, currentUrl())
       const database = databaseNameOf(url)
       if (FORBIDDEN_DATABASES.has(database)) throw new HttpError(400, `不允许操作系统库 ${database}`)
       const confirm = (body as Record<string, unknown> | undefined)?.confirm
@@ -416,11 +306,9 @@ export function createConnectionManager(deps: ConnectionManagerDeps): Connection
       } catch (err) {
         throw new HttpError(400, friendlyPgError(err))
       }
-      if (database === databaseNameOf(currentUrl)) {
-        db.connected = false
-        lastError = `当前使用的数据库 ${database} 已被删除，请重新配置连接`
-      }
+      storage.handleDatabaseDropped(database)
       return { database, dropped: true }
     },
   }
+  return manager
 }

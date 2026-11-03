@@ -26,7 +26,17 @@ export const CSS = `
   border: 1px solid #ffe58f; background: #fffbe6; color: #ad6800; border-radius: 10px; }
 .ir-banner.err { border-color: #ffccc7; background: #fff2f0; color: #cf1322; }
 .ir-banner.ok { border-color: #b7eb8f; background: #f6ffed; color: #389e0d; }
-.ir-banner .ir-btn { margin-left: auto; flex: none; }
+.ir-banner.info { border-color: #91caff; background: #e6f4ff; color: #0958d9; }
+.ir-banner > span { flex: 1; line-height: 1.7; }
+.ir-banner .ir-btn { flex: none; }
+/* 快速上手三步引导 */
+.ir-guide { border-color: var(--dsw-color-primary, #4d6bfe); }
+.ir-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 12px; }
+.ir-step { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; line-height: 1.6; }
+.ir-step-no { flex: none; width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center;
+  justify-content: center; font-size: 12px; font-weight: 600;
+  background: var(--dsw-color-primary, #4d6bfe); color: #fff; }
+.ir-step .ir-link { margin-top: 2px; }
 .ir-kv { display: grid; grid-template-columns: 120px 1fr; gap: 6px 14px; font-size: 13px; margin: 10px 0 0; }
 .ir-kv dt { color: var(--dsw-color-text-tertiary, #999); }
 .ir-kv dd { margin: 0; word-break: break-all; }
